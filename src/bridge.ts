@@ -107,7 +107,7 @@ import type { CollectedImages, ImagePort } from './images.ts'
 import { syncSlashPanel } from './slash-panel.ts'
 import type { SlashPanelPort } from './slash-panel.ts'
 import { describeCommand } from './i18n.ts'
-import { ConversationSessions, conversationKey, sessionIdFor } from './session.ts'
+import { ConversationSessions, conversationKey, sessionIdFor, SESSION_PREFIX } from './session.ts'
 import type { SessionLadder } from './session.ts'
 import { baseSessionIdOf, createRotationStore } from './session-rotation.ts'
 import { readPreviews, describeScale, describeSpan } from './session-preview.ts'
@@ -2547,6 +2547,31 @@ export function installBridge(
     createRotationStore(),
     (sessionId) => { forgetSession(sessionId) },
   )
+
+  // 定时任务投递：把桥的完整会话恢复能力暴露成一个 cordis 服务，供飞书投递桩
+  // (profiles/lark/schedule-bridge-host.mjs) 在目标会话是冷的时候调用。桩自己只会
+  // agents.get + 等桥恢复，冷会话就投不出去；这里让它能主动走 sessions.ensure(key)
+  // ——也就是桥自己的 live→resume→create（含损坏存档 quarantine），恢复出带完整
+  // setup（preset / send_file / 飞书工具 / 身份声明）的真 agent，而不是空壳。
+  ctx.effect(() => {
+    const remove = ctx.provide('larkSessionActivation', {
+      /**
+       * @param sessionId - 任意绑定到本桥的 session id（可带 :r... 轮换后缀）。
+       * @returns 活 agent，或明确错误。
+       */
+      async activate(sessionId: string): Promise<{ agent: unknown } | { error: Error }> {
+        try {
+          const base = baseSessionIdOf(sessionId)
+          const key = base.startsWith(SESSION_PREFIX) ? base.slice(SESSION_PREFIX.length) : base
+          const opened = await sessions.ensure(key)
+          return { agent: opened.handle.agent }
+        } catch (error) {
+          return { error: error instanceof Error ? error : new Error(String(error)) }
+        }
+      },
+    })
+    return () => { remove() }
+  }, 'dsh-lark-bridge:session-activation')
 
   /**
    * 每条对话最近一次 `/resume` 列表的会话 id，按展示顺序。
