@@ -1420,6 +1420,9 @@ export function installBridge(
    * 定了会话的群（进程内一致——同一轮里多次调用必须落在同一个群，否则同一件
    * 事的进度和交付文件会散到两个群）。一个绑定群都没有时返回 undefined，
    * 调用方据此静默。
+   *
+   * 2026-11-28：进度镜像不再走这里的「没配就回退」，改为未配置即关闭（见
+   * session/event 里的 `mirrorChat`）。本函数的回退现在只服务交付文件播报。
    */
   const externalMirrorChat = (): string | undefined => {
     const configured = config.externalMirrorChatId
@@ -4415,7 +4418,15 @@ export function installBridge(
       // 一个不属于任何群的会话，没有资格向所有群广播：群的数量随使用增长，
       // 广播成本是 O(群数)，而读者收到的全是看不懂的哈希和轮次号。现在只推
       // 给 externalMirrorChat() 选出的那一个群。
-      const mirrorChat = externalMirrorChat()
+      //
+      // 2026-11-28：进度镜像改为「默认关闭」，与 config.ts 里 `'' = 关` 的注释
+      // 对齐。此前实现是「没配就回退第一个绑定群」，于是每个绑定群都会收到别处
+      // 会话的 `⚙️ 另一个会话在跑：第 N 轮开始/完成`——只有轮次号，看不出是哪个
+      // 会话、在改什么，信息量极低却会打断正在进行的对话。现在只有显式配置
+      // `externalMirrorChatId` 才推。
+      // 交付文件播报不走这里（见上面的 isPresentedEvent 分支），仍然回退到第一个
+      // 绑定群——文件是实体，不受本项影响。
+      const mirrorChat = config.externalMirrorChatId === '' ? undefined : externalMirrorChat()
       const notable = isStepStartEvent(event) || isTurnEndEvent(event)
       const nowMs = Date.now()
       const last = externalMirrorAt.get(session.id)
