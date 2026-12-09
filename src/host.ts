@@ -1636,6 +1636,30 @@ export function isUserChatMessageEvent(
 }
 
 /**
+ * 这条事件是不是 `dsh-schedule` 为开启一轮而注入的提醒。
+ *
+ * 定时投递就是一条普通 `user/message`，只是 source 写着 `schedule`——宿主在
+ * `@deepseek-ai/dsh-schedule` 里正是这么标的。这个区别在重启之后才要紧：没人发过
+ * 消息的会话，桥没有它的 chat binding，而 schedule 驱动的一轮恰好是「重建绑定既安全
+ * （id 本身就带着 chat）又必要（没有别的东西会渲染这个答案）」的唯一情形。
+ *
+ * @param event - 任意会话事件。
+ * @returns 是否是 schedule 自己的提醒。
+ */
+export function isScheduleDrivenMessage(event: HostSessionEvent): boolean {
+  if (event.type !== 'user/message') return false
+  const raw = event.data as
+    | {
+        readonly source?: { readonly kind?: string }
+        readonly message?: { readonly source?: { readonly kind?: string } }
+      }
+    | undefined
+  if (raw === undefined || raw === null) return false
+  const source = raw.source ?? raw.message?.source
+  return source?.kind === 'schedule'
+}
+
+/**
  * A message that came from another agent in a team.
  *
  * The team package does not record a mailbox event when a member messages

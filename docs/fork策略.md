@@ -86,3 +86,34 @@ git checkout main && git merge feat/xxx
 
 「fork 当主线、上游当 bug 来源、好的顺手提、改默认的留」——这四句就是完整答案。
 不追求和上游一致，也不追求 PR 全通过。**跟着上游走，不等于要把每个改动都交上去。**
+
+## 六、2026-12-09：上游把 issue #7 做完了
+
+### 事实
+
+- 上游 0.9.7（`5d75ae0`）补 `sessionController`；0.9.9（`8b6e429`）重启后的提醒进群；
+  0.9.10（`99e6d74`）持久化 chatType；0.9.11–0.9.14 另有工作区数字选择、命令进度上卡片等。
+- issue #7 与 PR #10 均被上游关闭。PR #10 的判据是「被取代」（mergeable=CONFLICTING），
+  不是被否——上游明确写了「不会白费你 11-19 的那份工作」。
+- 本地 fork 仍停在 0.9.6，落后上游 30 个提交。`git merge-tree --write-tree HEAD upstream/main`
+  显示 README、`lib/` 产物与 `src/` 上百处冲突 ⇒ **整体 merge 不可行**，第一节的
+  「cherry-pick 挑着拿」依然成立。
+
+### 本次取回的两个修复，以及为什么是移植不是 cherry-pick
+
+上游 `8b6e429` + `99e6d74` 修的正是本地也存在的洞：本地投递桩（`profiles/lark/schedule-bridge-host.mjs`）
+在冷会话时能经 `larkSessionActivation` 恢复出完整 agent，但**那一轮没有任何 chat binding**，
+回复静默跑完，群里看不到——这就是 issue #7 的第二半。
+
+不能直接 pick：上游重建时手搓 `ChatBinding`、用的是 `renderFor(chatId, presentCall)`；本地
+`renderFor` 多一个 `session` 参数，而且建绑定的唯一入口是 `bindingFor`（renderer 要带 session、
+目标续跑要在那里登记）。直接 pick 会静默丢掉后两者。
+
+所以按本地架构移植：新增 `src/session-reverse.ts`（id 反解 chat）与 `src/chat-types.ts`
+（类型落盘），`host.ts` 加 `isScheduleDrivenMessage`，`bridge.ts` 在未绑定分支调 `bindingFor` 重建。
+
+### 下次同步的判断顺序（照着走，别重新纠结）
+
+1. **上游是不是已经就同一问题给过实现**——给了就按本地架构移植，不整体 merge；
+2. **有没有本地不存在的纯 bug 修复**（契约漂移、平台差异、解析边界）——那些可以 cherry-pick；
+3. **纯文档 / CI / 发版提交不必跟**：`docs(ledger)`、`ci(release)`、`release:` 一律跳过。

@@ -55,7 +55,8 @@ import { isAssistantMessageEvent, isTeamRelayMessageEvent, isCompactionEndEvent,
   isTeamMemberEvent,
   isTeamTaskEvent,
   isTeamMessageEvent,
-  isTeamMessageDeliveredEvent} from './host.ts'
+  isTeamMessageDeliveredEvent,
+  isScheduleDrivenMessage} from './host.ts'
 import { createCotRenderer } from './cot.ts'
 import type { CotPort } from './cot.ts'
 import { readChatWorkspaces, writeChatWorkspace } from './chat-workspace.ts'
@@ -109,6 +110,8 @@ import type { SlashPanelPort } from './slash-panel.ts'
 import { describeCommand } from './i18n.ts'
 import { ConversationSessions, conversationKey, sessionIdFor, SESSION_PREFIX } from './session.ts'
 import type { SessionLadder } from './session.ts'
+import { chatOfSessionId } from './session-reverse.ts'
+import { createChatTypeStore } from './chat-types.ts'
 import { baseSessionIdOf, createRotationStore } from './session-rotation.ts'
 import { readPreviews, describeScale, describeSpan } from './session-preview.ts'
 import { createReactionTracker } from './reaction.ts'
@@ -1435,6 +1438,10 @@ export function installBridge(
   // event stream. Process-local like the schedule registry.
   const auditStats = new Map<string, AuditStats>()
   const bySession = new Map<string, ChatBinding>()
+  // 一个聊天是 p2p 还是群聊，只由入站消息带出来，本来只活在内存里。定时提醒可能是
+  // 这个进程重启后第一次看到那个聊天，而类型不是外观问题——审批权限按它判：p2p 按
+  // 发送者白名单，群聊按房间。所以学到就落盘，重建绑定时读回来（见 chat-types.ts）。
+  const chatTypes = createChatTypeStore(notify)
   const pendingApprovals = new Map<string, PendingApproval>()
   /**
    * Arguments of tool calls this turn requested, by call id. An approval names
@@ -2609,6 +2616,8 @@ export function installBridge(
     // The renderer is the composition's last reader; dropping it here leaves the
     // next conversation bound on this id to read the roster fresh.
     compositions.delete(sessionId)
+    // 这条入站消息教会了本聊天的类型；记下来，重启后的提醒重建要用。
+    chatTypes.remember(msg.chatId, msg.chatType)
     const binding: ChatBinding = {
       chatId: msg.chatId,
       chatType: msg.chatType,
@@ -4373,6 +4382,34 @@ export function installBridge(
       const childOf = childChat.get(session.id)
       if (childOf !== undefined) {
         noteChildSessionEvent(childOf, session.id, event)
+        return
+      }
+      // 重启后的提醒：`dsh-schedule` 到点唤醒会话，这一轮会正常跑，但绑定表是
+      // 进程内的、重启后为空 —— 于是下面的「外勤镜像」分支找不到聊天，提醒静默地
+      // 跑完，飞书一条都收不到。会话 id 本身能反解出聊天（见 session-reverse.ts），
+      // 所以这里按需重建一次绑定。
+      //
+      // 只认 schedule 驱动的轮次：任意未绑定会话都可能属于别的聊天，凭空绑定等于
+      // 把它的话推给一个无关的人。判据是那条 `source.kind === 'schedule'` 的
+      // user/message —— `dsh-schedule` 投递时正是这么标记的。
+      //
+      // 重建走 `bindingFor` 而不是在这里手搓 ChatBinding：它才是本地建绑定的唯一
+      // 入口（renderer 要带 session、目标续跑要登记，都在里面），手搓会漏掉后两者。
+      if (isScheduleDrivenMessage(event)) {
+        const chatId = chatOfSessionId(session.id, config.sessionScope ?? 'chat')
+        if (chatId !== undefined && !bySession.has(session.id)) {
+          void (async () => {
+            // 类型是这个聊天在重启前教过的；从没写过就是未知，此时 p2p 是个有据可
+            // 查的猜测——这一轮不带审批，差异只落在渲染上。
+            const chatType = (await chatTypes.lookup(chatId)) ?? 'p2p'
+            if (bySession.has(session.id)) return
+            const pseudo = { chatId, chatType } as unknown as NormalizedMessage
+            await bindingFor(session.id, pseudo, session)
+            notify(`dsh-lark-bridge: re-bound ${session.id} to ${chatId} for a scheduled reminder`)
+          })().catch(reportSendFailure)
+        }
+        // 这一条事件本身还没有 binding，故意丢掉：它是提醒的开场 user/message，
+        // 内容由这一轮的答案承载，比在这里先重复一遍更清楚。
         return
       }
       // 外勤会话镜像 (P141, 09-15 令：实时多agent实况)：既未绑定、也非

@@ -47,6 +47,25 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A reminder that fires after a restart now reaches its chat.** The host
+  wakes a scheduled session and the turn runs fine, but chat bindings are
+  process-local and learned only from inbound messages, so a reminder that
+  fires while nobody is typing had no binding to render into — the answer went
+  nowhere and the chat stayed silent. The session id already names its chat
+  (`feishu-<chatId>`), so the binding is now rebuilt on demand from the id when
+  a `source.kind === 'schedule'` message opens a turn. Only the schedule's own
+  reminder qualifies: any other unbound session may belong to another chat, and
+  binding it would push one conversation's output onto another's screen. The
+  rebuild goes through `bindingFor`, the one place that also attaches the
+  renderer's session and registers a goal for the boot-time re-arm.
+- **A rebuilt reminder binding no longer guesses `p2p`.** The chat type decides
+  approval authority (a `p2p` sender is judged against the sender allowlist, a
+  group as the room), and guessing `p2p` for a group could both refuse an
+  approval the room may answer and, with an empty allowlist, accept one the
+  room's policy would not. The type is now written down when an inbound message
+  teaches it (`chat-types.json`, locked read-merge, atomic rename) and read
+  back when the binding is rebuilt; a chat never seen here stays a documented
+  guess.
 - **A corrupt session log no longer deadlocks the conversation forever.**
   `reach()` treated every `resume()` failure as "this conversation was never
   served here" and fell through to `create()`, which then collided with the
