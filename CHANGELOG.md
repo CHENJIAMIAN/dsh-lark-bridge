@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **`engines.dsh` 放宽到 `<0.4.0`。** The declared upper bound moved from `<0.3.0` to `<0.4.0` so the bridge keeps loading on DSH 0.3.x; the contract tests still target the running 0.3.0-alpha.1 host.
+
 ### Added
 
 - **The schedule panel is a control surface, not a one-line echo.** `/schedules`

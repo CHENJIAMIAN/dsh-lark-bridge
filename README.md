@@ -103,7 +103,7 @@ reasoning 渲染成飞书原生的「思考中」消息。工具调用带图标�
 ## 🚀 60 秒上手
 
 **准备**：Node 22.19+ 或 24+、[pnpm](https://pnpm.io/installation)、一个 DeepSeek API Key、手机上有飞书。
-**Harness 版本**：dsh `>= 0.2.1-rc.1 < 0.3.0`（`package.json` 里的 `engines.dsh` 就是这么写的）。
+**Harness 版本**：dsh `>= 0.2.1-rc.1 < 0.4.0`（`package.json` 里的 `engines.dsh` 就是这么写的）。
 
 ```sh
 # 1. 把插件装进 dsh profile 并启动

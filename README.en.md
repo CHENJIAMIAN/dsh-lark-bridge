@@ -103,7 +103,7 @@ The card is CardKit 2.0, so it needs client 7.20 or newer.
 ## 🚀 Quick Start
 
 **Prerequisites:** Node 22.19+ or 24+, [pnpm](https://pnpm.io/installation), a DeepSeek API key, Feishu on your phone.
-**Harness:** dsh `>= 0.2.1-rc.1 < 0.3.0` (declared as `engines.dsh` in `package.json`).
+**Harness:** dsh `>= 0.2.1-rc.1 < 0.4.0` (declared as `engines.dsh` in `package.json`).
 
 ```sh
 # 1. install the plugin into a dsh profile and boot
